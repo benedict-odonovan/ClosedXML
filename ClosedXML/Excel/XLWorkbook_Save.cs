@@ -521,7 +521,10 @@ namespace ClosedXML.Excel
 
                 var pivotTableCacheDefinitionPart = (PivotTableCacheDefinitionPart)workbookPart.GetPartById(xlPivotCache.WorkbookCacheRelId);
 
-                PivotTableCacheDefinitionPartWriter.GenerateContent(pivotTableCacheDefinitionPart, xlPivotCache, context);
+                // Shared items are written straight into the part rather than as a DOM, and the rest of the
+                // DOM is unloaded once written, as the SDK would otherwise keep it until the package closes.
+                var sharedItems = PivotTableCacheDefinitionPartWriter.GenerateContent(pivotTableCacheDefinitionPart, xlPivotCache, context);
+                PivotTableCacheDefinitionPartWriter.WriteContent(pivotTableCacheDefinitionPart, sharedItems);
 
                 var pivotTableCacheRecordsPart = pivotTableCacheDefinitionPart.GetPartsOfType<PivotTableCacheRecordsPart>().Any()
                     ? pivotTableCacheDefinitionPart.GetPartsOfType<PivotTableCacheRecordsPart>().Single()

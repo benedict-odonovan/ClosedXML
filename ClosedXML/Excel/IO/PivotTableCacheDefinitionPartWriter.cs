@@ -5,8 +5,11 @@ using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using DocumentFormat.OpenXml;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Xml;
 using ClosedXML.Extensions;
 using static ClosedXML.Excel.XLWorkbook;
 
@@ -14,11 +17,19 @@ namespace ClosedXML.Excel.IO
 {
     internal class PivotTableCacheDefinitionPartWriter
     {
-        internal static void GenerateContent(
+        /// <summary>
+        /// Build the cache definition DOM, except for the shared items of fields. Those can be most of
+        /// the definition (every distinct value of every field), so they are returned to be written
+        /// straight into the part by <see cref="WriteContent"/>, instead of as a DOM.
+        /// </summary>
+        /// <returns>Shared items to write into each <c>sharedItems</c> element of the DOM.</returns>
+        internal static Dictionary<SharedItems, XLCellValue[]> GenerateContent(
             PivotTableCacheDefinitionPart pivotTableCacheDefinitionPart,
             XLPivotCache pivotCache,
             SaveContext context)
         {
+            var sharedItemsToWrite = new Dictionary<SharedItems, XLCellValue[]>();
+
             var pivotCacheDefinition = pivotTableCacheDefinitionPart.PivotCacheDefinition;
 
             if (pivotCacheDefinition == null)
@@ -291,24 +302,104 @@ namespace ClosedXML.Excel.IO
 
                 sharedItems.LongText = OpenXmlHelper.GetBooleanValue(stats.LongText, false);
 
-                foreach (var value in xlSharedItems)
-                {
-                    OpenXmlElement toAdd = value.Type switch
-                    {
-                        XLDataType.Blank => new MissingItem(),
-                        XLDataType.Boolean => new BooleanItem { Val = value.GetBoolean() },
-                        XLDataType.Number => new NumberItem { Val = value.GetNumber() },
-                        XLDataType.Text => new StringItem { Val = value.GetText() },
-                        XLDataType.Error => new ErrorItem { Val = value.GetError().ToDisplayString() },
-                        XLDataType.DateTime => new DateTimeItem { Val = value.GetDateTime() },
-                        XLDataType.TimeSpan => new DateTimeItem { Val = DateTime.FromOADate(value.GetUnifiedNumber()) },
-                        _ => throw new InvalidOperationException()
-                    };
-                    sharedItems.AppendChild(toAdd);
-                }
+                sharedItems.RemoveAllChildren();
+                sharedItemsToWrite[sharedItems] = xlSharedItems;
             }
 
             // End CacheFields
+
+            return sharedItemsToWrite;
+        }
+
+        /// <summary>
+        /// Write the DOM built by <see cref="GenerateContent"/> into its part, with the shared items
+        /// added as it goes. The DOM is unloaded, so the SDK doesn't keep it (and save it again)
+        /// until the package is closed.
+        /// </summary>
+        internal static void WriteContent(
+            PivotTableCacheDefinitionPart pivotTableCacheDefinitionPart,
+            Dictionary<SharedItems, XLCellValue[]> sharedItemsToWrite)
+        {
+            var pivotCacheDefinition = pivotTableCacheDefinitionPart.PivotCacheDefinition;
+
+            // Without shared items, the DOM is small. Serialize it, then copy it node by node into the
+            // part, writing each field's shared items into its (empty) sharedItems element.
+            var sharedItemsInOrder = pivotCacheDefinition.Descendants<SharedItems>()
+                .Select(sharedItems => sharedItemsToWrite.TryGetValue(sharedItems, out var items) ? items : Array.Empty<XLCellValue>())
+                .ToList();
+
+            byte[] dom;
+            using (var domStream = new MemoryStream())
+            {
+                pivotCacheDefinition.Save(domStream);
+                dom = domStream.ToArray();
+            }
+
+            pivotTableCacheDefinitionPart.UnloadRootElement();
+
+            var settings = new XmlWriterSettings { Encoding = XLHelper.NoBomUTF8 };
+            using var reader = XmlReader.Create(new MemoryStream(dom));
+            using var partStream = pivotTableCacheDefinitionPart.GetStream(FileMode.Create);
+            using var xml = XmlWriter.Create(partStream, settings);
+
+            var sharedItemsIdx = 0;
+            while (reader.Read())
+            {
+                switch (reader.NodeType)
+                {
+                    case XmlNodeType.Element:
+                        var isEmpty = reader.IsEmptyElement;
+                        var isSharedItems = reader.LocalName == "sharedItems" && reader.NamespaceURI == OpenXmlConst.Main2006SsNs;
+                        xml.WriteStartElement(reader.Prefix, reader.LocalName, reader.NamespaceURI);
+                        xml.WriteAttributes(reader, true);
+                        if (isSharedItems)
+                        {
+                            foreach (var value in sharedItemsInOrder[sharedItemsIdx++])
+                                CreateSharedItem(value).WriteTo(xml);
+                        }
+
+                        if (isEmpty)
+                            xml.WriteEndElement();
+                        break;
+                    case XmlNodeType.EndElement:
+                        xml.WriteFullEndElement();
+                        break;
+                    case XmlNodeType.Text:
+                        xml.WriteString(reader.Value);
+                        break;
+                    case XmlNodeType.Whitespace:
+                    case XmlNodeType.SignificantWhitespace:
+                        xml.WriteWhitespace(reader.Value);
+                        break;
+                    case XmlNodeType.XmlDeclaration:
+                        // The writer writes the same declaration as the SDK, apart from standalone, which
+                        // the SDK keeps from a loaded part.
+                        if (reader.GetAttribute("standalone") is { } standalone)
+                            xml.WriteStartDocument(standalone == "yes");
+                        break;
+                    default:
+                        throw new InvalidOperationException($"Unexpected {reader.NodeType} in a pivot cache definition.");
+                }
+            }
+        }
+
+        /// <summary>
+        /// A shared item element for a value. Each is written and dropped straight away, but going
+        /// through the SDK element keeps the XML exactly as when the items were part of the DOM.
+        /// </summary>
+        private static OpenXmlElement CreateSharedItem(XLCellValue value)
+        {
+            return value.Type switch
+            {
+                XLDataType.Blank => new MissingItem(),
+                XLDataType.Boolean => new BooleanItem { Val = value.GetBoolean() },
+                XLDataType.Number => new NumberItem { Val = value.GetNumber() },
+                XLDataType.Text => new StringItem { Val = value.GetText() },
+                XLDataType.Error => new ErrorItem { Val = value.GetError().ToDisplayString() },
+                XLDataType.DateTime => new DateTimeItem { Val = value.GetDateTime() },
+                XLDataType.TimeSpan => new DateTimeItem { Val = DateTime.FromOADate(value.GetUnifiedNumber()) },
+                _ => throw new InvalidOperationException()
+            };
         }
     }
 }
