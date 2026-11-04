@@ -113,6 +113,12 @@ namespace ClosedXML.Excel
 
         public Boolean Contains(IXLCell cell)
         {
+            // Every cell write asks whether the cell is merged, and most sheets have no merged
+            // ranges - but the lookup below allocates an iterator, a predicate and a closure even
+            // when there is nothing to find.
+            if (Count == 0)
+                return false;
+
             return GetIntersectedRanges((XLAddress)cell.Address).Any();
         }
 
