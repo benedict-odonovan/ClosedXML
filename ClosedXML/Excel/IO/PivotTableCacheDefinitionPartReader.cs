@@ -42,7 +42,7 @@ namespace ClosedXML.Excel.IO
                 ReadCacheFields(cacheFields, pivotCache);
             }
 
-            pivotCache.SaveSourceData = cacheDefinition.SaveData?.Value ?? true;
+            pivotCache.LoadSaveSourceData(cacheDefinition.SaveData?.Value ?? true);
             return pivotCache;
         }
 

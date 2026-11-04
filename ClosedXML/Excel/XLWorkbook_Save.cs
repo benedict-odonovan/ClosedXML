@@ -526,6 +526,16 @@ namespace ClosedXML.Excel
                 var sharedItems = PivotTableCacheDefinitionPartWriter.GenerateContent(pivotTableCacheDefinitionPart, xlPivotCache, context);
                 PivotTableCacheDefinitionPartWriter.WriteContent(pivotTableCacheDefinitionPart, sharedItems);
 
+                if (!xlPivotCache.HasRecords)
+                {
+                    // Records were dropped (SaveSourceData set to false), so there's nothing to write; remove
+                    // any records part loaded with the workbook.
+                    foreach (var staleRecordsPart in pivotTableCacheDefinitionPart.GetPartsOfType<PivotTableCacheRecordsPart>().ToList())
+                        pivotTableCacheDefinitionPart.DeletePart(staleRecordsPart);
+
+                    continue;
+                }
+
                 var pivotTableCacheRecordsPart = pivotTableCacheDefinitionPart.GetPartsOfType<PivotTableCacheRecordsPart>().Any()
                     ? pivotTableCacheDefinitionPart.GetPartsOfType<PivotTableCacheRecordsPart>().Single()
                     : pivotTableCacheDefinitionPart.AddNewPart<PivotTableCacheRecordsPart>("rId1");

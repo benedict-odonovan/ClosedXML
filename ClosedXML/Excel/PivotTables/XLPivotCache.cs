@@ -17,6 +17,8 @@ namespace ClosedXML.Excel
         /// </summary>
         private readonly List<XLPivotCacheValues> _values = new();
 
+        private Boolean _saveSourceData;
+
         internal XLPivotCache(IXLPivotSource source, XLWorkbook workbook)
         {
             _workbook = workbook;
@@ -33,7 +35,43 @@ namespace ClosedXML.Excel
 
         public Boolean RefreshDataOnOpen { get; set; }
 
-        public Boolean SaveSourceData { get; set; }
+        /// <remarks>
+        /// Setting it to false drops the records, so they aren't kept in memory or written - only what
+        /// the cache definition needs (field names, shared items and stats). Excel then has to refresh
+        /// the cache from its source before the pivot tables can be changed. Setting it back to true
+        /// refreshes the cache to get the records again. A workbook loaded with saveData="0" keeps
+        /// whatever records it has, so they round trip.
+        /// </remarks>
+        public Boolean SaveSourceData
+        {
+            get => _saveSourceData;
+            set
+            {
+                if (_saveSourceData == value)
+                    return;
+
+                _saveSourceData = value;
+                if (!value)
+                {
+                    foreach (var fieldValues in _values)
+                        fieldValues.DropRecords();
+                }
+                else if (!HasRecords)
+                {
+                    Refresh();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Whether the values of records are kept, and so written to the records part.
+        /// </summary>
+        internal bool HasRecords => _values.All(fieldValues => fieldValues.HasRecords);
+
+        /// <summary>
+        /// Set <see cref="SaveSourceData"/> as loaded from a file, without dropping records the file has.
+        /// </summary>
+        internal void LoadSaveSourceData(Boolean value) => _saveSourceData = value;
 
         /// <summary>
         /// Number of fields in the cache.
@@ -60,7 +98,7 @@ namespace ClosedXML.Excel
             {
                 var header = sheet.Cell(area.TopRow, column).GetFormattedString();
 
-                var fieldRecords = new XLPivotCacheValues(valueSlice, column, area);
+                var fieldRecords = new XLPivotCacheValues(valueSlice, column, area, keepRecords: SaveSourceData);
 
                 AddField(AdjustedFieldName(header), fieldRecords);
             }

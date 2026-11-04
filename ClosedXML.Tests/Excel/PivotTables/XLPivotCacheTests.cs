@@ -1,4 +1,7 @@
+using System.IO;
+using System.Linq;
 using ClosedXML.Excel;
+using DocumentFormat.OpenXml.Packaging;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.PivotTables
@@ -89,6 +92,66 @@ namespace ClosedXML.Tests.Excel.PivotTables
             TestHelper.LoadSaveAndCompare(
                 @"Other\PivotTableReferenceFiles\PivotCacheWithoutSourceData-input.xlsx",
                 @"Other\PivotTableReferenceFiles\PivotCacheWithoutSourceData-output.xlsx");
+        }
+
+        [Test]
+        public void SaveSourceData_false_writes_no_records()
+        {
+            using var ms = SavePivotWorkbook(cache => cache.SaveSourceData = false);
+
+            using var document = SpreadsheetDocument.Open(ms, isEditable: false);
+            var cacheDefinitionPart = document.WorkbookPart!.PivotTableCacheDefinitionParts.Single();
+            Assert.IsFalse(cacheDefinitionPart.PivotCacheDefinition.SaveData!.Value);
+            Assert.IsNull(cacheDefinitionPart.PivotCacheDefinition.Id);
+            Assert.IsNull(cacheDefinitionPart.PivotTableCacheRecordsPart);
+        }
+
+        [Test]
+        public void SaveSourceData_set_back_to_true_writes_records_again()
+        {
+            using var ms = SavePivotWorkbook(cache =>
+            {
+                cache.SaveSourceData = false;
+                cache.SaveSourceData = true;
+            });
+
+            using var document = SpreadsheetDocument.Open(ms, isEditable: false);
+            var cacheDefinitionPart = document.WorkbookPart!.PivotTableCacheDefinitionParts.Single();
+            var records = cacheDefinitionPart.PivotTableCacheRecordsPart!.PivotCacheRecords;
+            Assert.AreEqual(3, records.ChildElements.Count);
+        }
+
+        [Test]
+        public void SaveSourceData_false_workbook_can_be_loaded_and_saved()
+        {
+            using var ms = SavePivotWorkbook(cache => cache.SaveSourceData = false);
+
+            using var wb = new XLWorkbook(ms);
+            var cache = wb.PivotCaches.Single();
+            Assert.IsFalse(cache.SaveSourceData);
+            Assert.AreEqual(new[] { "Name", "Amount" }, cache.FieldNames);
+            Assert.DoesNotThrow(() => wb.SaveAs(new MemoryStream()));
+        }
+
+        private static MemoryStream SavePivotWorkbook(System.Action<IXLPivotCache> setCache)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            var range = ws.FirstCell().InsertTable(new object[]
+            {
+                new { Name = "Pie", Amount = 1 },
+                new { Name = "Cake", Amount = 2 },
+                new { Name = "Pie", Amount = 3 },
+            });
+            var pivot = wb.AddWorksheet().PivotTables.Add("Pivot", wb.Worksheet(2).FirstCell(), range);
+            pivot.RowLabels.Add("Name");
+            pivot.Values.Add("Amount");
+            setCache(pivot.PivotCache);
+
+            var ms = new MemoryStream();
+            wb.SaveAs(ms);
+            ms.Position = 0;
+            return ms;
         }
     }
 }

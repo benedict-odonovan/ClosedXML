@@ -72,6 +72,10 @@ namespace ClosedXML.Excel.IO
             #endregion MinRefreshableVersion
 
             pivotCacheDefinition.SaveData = pivotCache.SaveSourceData;
+
+            // The id is the relationship to the records part, which isn't written when records were dropped.
+            if (!pivotCache.HasRecords)
+                pivotCacheDefinition.Id = null;
             pivotCacheDefinition.RefreshOnLoad = true; //pt.RefreshDataOnOpen
 
             if (pivotCache.ItemsToRetainPerField == XLItemsToRetain.None)

@@ -17,6 +17,15 @@ namespace ClosedXML.Excel
 
         private readonly List<string> _stringStorage;
 
+        /// <summary>
+        /// When false, values are counted and feed the stats, but not stored: nothing reads
+        /// them unless the records part is written (<see cref="XLPivotCache.SaveSourceData"/>),
+        /// and a large source holds one value per cell.
+        /// </summary>
+        private bool _keepRecords = true;
+
+        private int _count;
+
         private bool _containsBlank;
 
         private bool _containsNumber;
@@ -41,11 +50,12 @@ namespace ClosedXML.Excel
 
         private long? _maxDateTicks;
 
-        internal XLPivotCacheValues(ValueSlice valueSlice, int column, Area area)
+        internal XLPivotCacheValues(ValueSlice valueSlice, int column, Area area, bool keepRecords = true)
         {
             _sharedItems = new XLPivotCacheSharedItems();
             _values = new List<XLPivotCacheValue>();
             _stringStorage = new List<string>();
+            _keepRecords = keepRecords;
 
             Initialize(valueSlice, column, area);
         }
@@ -91,7 +101,12 @@ namespace ClosedXML.Excel
             }
         }
 
-        internal int Count => _values.Count;
+        internal int Count => _count;
+
+        /// <summary>
+        /// Whether values of individual records are available through <see cref="GetValue"/>.
+        /// </summary>
+        internal bool HasRecords => _keepRecords;
 
         internal int SharedCount => _sharedItems.Count;
 
@@ -99,19 +114,19 @@ namespace ClosedXML.Excel
 
         internal void AddMissing()
         {
-            _values.Add(XLPivotCacheValue.ForMissing());
+            AddValue(XLPivotCacheValue.ForMissing());
             _containsBlank = true;
         }
 
         internal void AddNumber(double number)
         {
-            _values.Add(XLPivotCacheValue.ForNumber(number));
+            AddValue(XLPivotCacheValue.ForNumber(number));
             AdjustStats(number);
         }
 
         internal void AddBoolean(bool boolean)
         {
-            _values.Add(XLPivotCacheValue.ForBoolean(boolean));
+            AddValue(XLPivotCacheValue.ForBoolean(boolean));
 
             // [MS-OI29500]: In Office, boolean and error are considered strings in the context of the containsString attribute.
             _containsString = true;
@@ -119,7 +134,7 @@ namespace ClosedXML.Excel
 
         internal void AddError(XLError error)
         {
-            _values.Add(XLPivotCacheValue.ForError(error));
+            AddValue(XLPivotCacheValue.ForError(error));
 
             // [MS-OI29500]: In Office, boolean and error are considered strings in the context of the containsString attribute.
             _containsString = true;
@@ -127,13 +142,17 @@ namespace ClosedXML.Excel
 
         internal void AddString(string text)
         {
-            _values.Add(XLPivotCacheValue.ForText(text, _stringStorage));
+            // A text value is stored as an index into the string storage, so only add it when keeping records.
+            if (_keepRecords)
+                _values.Add(XLPivotCacheValue.ForText(text, _stringStorage));
+
+            _count++;
             AdjustStats(text);
         }
 
         internal void AddDateTime(DateTime dateTime)
         {
-            _values.Add(XLPivotCacheValue.ForDateTime(dateTime));
+            AddValue(XLPivotCacheValue.ForDateTime(dateTime));
             AdjustStats(dateTime);
         }
 
@@ -142,7 +161,7 @@ namespace ClosedXML.Excel
             if (index >= _sharedItems.Count)
                 throw new ArgumentException("Index is referencing non-existent shared item.");
 
-            _values.Add(XLPivotCacheValue.ForIndex(index));
+            AddValue(XLPivotCacheValue.ForIndex(index));
 
             // Get value referenced by added index value, so stats can be updated.
             var cacheValue = _sharedItems.GetValue(index);
@@ -173,7 +192,30 @@ namespace ClosedXML.Excel
 
         internal XLPivotCacheValue GetValue(int recordIdx)
         {
+            if (!_keepRecords)
+                throw new InvalidOperationException("Values of records are not kept, because the pivot cache doesn't save source data.");
+
             return _values[recordIdx];
+        }
+
+        /// <summary>
+        /// Stop keeping the values of individual records. The count, stats and shared items stay.
+        /// </summary>
+        internal void DropRecords()
+        {
+            _keepRecords = false;
+            _values.Clear();
+            _values.TrimExcess();
+            _stringStorage.Clear();
+            _stringStorage.TrimExcess();
+        }
+
+        private void AddValue(XLPivotCacheValue value)
+        {
+            if (_keepRecords)
+                _values.Add(value);
+
+            _count++;
         }
 
         internal string GetText(XLPivotCacheValue value)
@@ -184,11 +226,15 @@ namespace ClosedXML.Excel
 
         internal void AllocateCapacity(int recordCount)
         {
-            _values.Capacity = recordCount;
+            if (_keepRecords)
+                _values.Capacity = recordCount;
         }
 
         internal IEnumerable<XLCellValue> GetCellValues()
         {
+            if (!_keepRecords)
+                throw new InvalidOperationException("Values of records are not kept, because the pivot cache doesn't save source data.");
+
             foreach (var value in _values)
             {
                 yield return value.GetCellValue(_stringStorage, _sharedItems);
@@ -219,6 +265,11 @@ namespace ClosedXML.Excel
         /// </summary>
         private bool ContainsRecord(XLCellValue value)
         {
+            // Without records, nothing beyond the shared items is known. A cache read from the source
+            // has every distinct value in its shared items already, so the answer is the same.
+            if (!_keepRecords)
+                return false;
+
             for (var index = 0; index < _values.Count; ++index)
             {
                 var recordValue = GetValue(index);
@@ -234,7 +285,8 @@ namespace ClosedXML.Excel
         {
             // One value per data row is added below, so size the list once instead of letting it
             // double its way up (each doubling past 85 KB is a large object heap allocation).
-            _values.Capacity = Math.Max(0, area.BottomRow - area.TopRow);
+            if (_keepRecords)
+                _values.Capacity = Math.Max(0, area.BottomRow - area.TopRow);
 
             var uniqueItems = new HashSet<XLCellValue>(XLCellValueComparer.OrdinalIgnoreCase);
             for (var row = area.TopRow + 1; row <= area.BottomRow; ++row)
