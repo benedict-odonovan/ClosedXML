@@ -23,12 +23,12 @@ namespace ClosedXML.Excel.IO
         /// straight into the part by <see cref="WriteContent"/>, instead of as a DOM.
         /// </summary>
         /// <returns>Shared items to write into each <c>sharedItems</c> element of the DOM.</returns>
-        internal static Dictionary<SharedItems, XLCellValue[]> GenerateContent(
+        internal static Dictionary<SharedItems, XLPivotCacheSharedItems> GenerateContent(
             PivotTableCacheDefinitionPart pivotTableCacheDefinitionPart,
             XLPivotCache pivotCache,
             SaveContext context)
         {
-            var sharedItemsToWrite = new Dictionary<SharedItems, XLCellValue[]>();
+            var sharedItemsToWrite = new Dictionary<SharedItems, XLPivotCacheSharedItems>();
 
             var pivotCacheDefinition = pivotTableCacheDefinitionPart.PivotCacheDefinition;
 
@@ -191,9 +191,7 @@ namespace ClosedXML.Excel.IO
             {
                 var cacheFieldName = pivotCache.FieldNames[fieldIdx];
                 var fieldValues = pivotCache.GetFieldValues(fieldIdx);
-                var xlSharedItems = pivotCache.GetFieldSharedItems(fieldIdx)
-                    .GetCellValues()
-                    .ToArray();
+                var xlSharedItems = pivotCache.GetFieldSharedItems(fieldIdx);
 
                 // .CacheFields is cleared when workbook is begin saved
                 // So if there are any entries, it would be from previous pivot tables
@@ -217,7 +215,7 @@ namespace ClosedXML.Excel.IO
 
                 var stats = fieldValues.Stats;
 
-                sharedItems.Count = fieldValues.SharedCount != 0 ? checked((uint)xlSharedItems.Length) : null;
+                sharedItems.Count = fieldValues.SharedCount != 0 ? checked((uint)xlSharedItems.Count) : null;
 
                 // https://docs.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.shareditems?view=openxml-2.8.1#remarks
                 // The following attributes are not required or used if there are no items in sharedItems.
@@ -322,14 +320,14 @@ namespace ClosedXML.Excel.IO
         /// </summary>
         internal static void WriteContent(
             PivotTableCacheDefinitionPart pivotTableCacheDefinitionPart,
-            Dictionary<SharedItems, XLCellValue[]> sharedItemsToWrite)
+            Dictionary<SharedItems, XLPivotCacheSharedItems> sharedItemsToWrite)
         {
             var pivotCacheDefinition = pivotTableCacheDefinitionPart.PivotCacheDefinition;
 
             // Without shared items, the DOM is small. Serialize it, then copy it node by node into the
             // part, writing each field's shared items into its (empty) sharedItems element.
             var sharedItemsInOrder = pivotCacheDefinition.Descendants<SharedItems>()
-                .Select(sharedItems => sharedItemsToWrite.TryGetValue(sharedItems, out var items) ? items : Array.Empty<XLCellValue>())
+                .Select(sharedItems => sharedItemsToWrite.TryGetValue(sharedItems, out var items) ? items.GetCellValues() : Array.Empty<XLCellValue>())
                 .ToList();
 
             byte[] dom;
