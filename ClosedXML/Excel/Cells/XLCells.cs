@@ -34,8 +34,14 @@ internal class XLCells : IXLCells, IEnumerable<XLCell>
         foreach (var worksheetGroup in groupedAddresses)
         {
             var ws = worksheetGroup.Key!;
-            var sheetPoints = worksheetGroup.SelectMany(addr => GetAllCellsInRange(addr))
-                .Distinct();
+            var addresses = worksheetGroup.ToList();
+
+            // Ranges can overlap, so points are de-duplicated - but a single range can't
+            // repeat a point, and de-duplicating it builds a set of every cell in the range
+            // (megabytes for a table column) just to throw it away.
+            var sheetPoints = addresses.Count == 1
+                ? GetAllCellsInRange(addresses[0])
+                : addresses.SelectMany(addr => GetAllCellsInRange(addr)).Distinct();
             foreach (var sheetPoint in sheetPoints)
             {
                 var c = ws.Cell(sheetPoint.Row, sheetPoint.Column);
