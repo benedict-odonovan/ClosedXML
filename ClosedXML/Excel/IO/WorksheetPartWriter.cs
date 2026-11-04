@@ -2284,10 +2284,9 @@ namespace ClosedXML.Excel.IO
 
                     xml.WriteEndElement(); // cell
                 }
-                else if (tableTotalCells.Contains(xlCell.Address))
+                else if (tableTotalCells.Count > 0 && tableTotalCells.Contains(xlCell.Address))
                 {
-                    var table = xlCell.Worksheet.Tables.First<XLTable>(t => t.AsRange().Contains(xlCell));
-                    var field = (XLTableField)table.Fields.First(f => f.Column.ColumnNumber() == xlCell.Address.ColumnNumber);
+                    var field = GetTotalsRowField(xlCell);
 
                     // If this is a cell in the totals row that contains a label (xor with function), write label
                     // Only label can be written. Total functions are basically formulas that use structured
@@ -2321,6 +2320,16 @@ namespace ClosedXML.Excel.IO
                     xml.WriteEndElement(); // cell
                 }
             }
+        }
+
+        /// <summary>
+        /// Find the table field of a totals row cell. Kept out of <c>WriteCell</c>, because lambdas that
+        /// capture the cell make the compiler allocate a closure on every call, not only for totals cells.
+        /// </summary>
+        private static XLTableField GetTotalsRowField(XLCell xlCell)
+        {
+            var table = xlCell.Worksheet.Tables.First<XLTable>(t => t.AsRange().Contains(xlCell));
+            return (XLTableField)table.Fields.First(f => f.Column.ColumnNumber() == xlCell.Address.ColumnNumber);
         }
 
         /// <summary>
