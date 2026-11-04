@@ -10,6 +10,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Xml;
@@ -64,6 +66,13 @@ namespace ClosedXML.Excel
             var directoryName = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrWhiteSpace(directoryName)) Directory.CreateDirectory(directoryName);
 
+            if (!File.Exists(filePath) && CanUseDeferredZipPackage)
+            {
+                using var fileStream = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write);
+                CreateNewPackage(fileStream, spreadsheetDocumentType, options);
+                return;
+            }
+
             var package = File.Exists(filePath)
                 ? SpreadsheetDocument.Open(filePath, true)
                 : SpreadsheetDocument.Create(filePath, spreadsheetDocumentType);
@@ -82,11 +91,42 @@ namespace ClosedXML.Excel
 
         private void CreatePackage(Stream stream, bool newStream, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
         {
+            if (newStream && CanUseDeferredZipPackage)
+            {
+                CreateNewPackage(stream, spreadsheetDocumentType, options);
+                return;
+            }
+
             var package = newStream
                 ? SpreadsheetDocument.Create(stream, spreadsheetDocumentType)
                 : SpreadsheetDocument.Open(stream, true);
 
             using (package)
+            {
+                CreateParts(package, options);
+                if (options.ValidatePackage) Validate(package);
+            }
+        }
+
+        /// <summary>
+        /// On .NET Framework, the SDK packages through WindowsBase's <c>System.IO.Packaging</c>, so a
+        /// <see cref="DeferredZipPackage"/> (built against the netstandard one) can't be passed to it.
+        /// </summary>
+        private static readonly bool CanUseDeferredZipPackage =
+            !RuntimeInformation.FrameworkDescription.StartsWith(".NET Framework", StringComparison.Ordinal);
+
+        /// <summary>
+        /// Write a new workbook through <see cref="DeferredZipPackage"/>. <c>SpreadsheetDocument.Create</c>
+        /// opens its zip in update mode, which keeps every part uncompressed in memory until the end of
+        /// the save. The SDK has written all parts when the document is disposed, and the package then
+        /// writes the zip.
+        /// </summary>
+        /// <remarks>Not inlined, so the package type is only loaded where it can be used.</remarks>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void CreateNewPackage(Stream stream, SpreadsheetDocumentType spreadsheetDocumentType, SaveOptions options)
+        {
+            using var zipPackage = new DeferredZipPackage(stream);
+            using (var package = SpreadsheetDocument.Create(zipPackage, spreadsheetDocumentType))
             {
                 CreateParts(package, options);
                 if (options.ValidatePackage) Validate(package);
