@@ -25,6 +25,17 @@ namespace ClosedXML.Excel
 
         internal XLPivotCacheValueType Type { get; }
 
+        /// <summary>
+        /// The raw 8 bytes of the value, whose meaning depends on <see cref="Type"/>. With
+        /// <see cref="FromRaw"/>, lets <see cref="XLPivotCacheValueList"/> store values compactly.
+        /// </summary>
+        internal double Raw => _value;
+
+        internal static XLPivotCacheValue FromRaw(XLPivotCacheValueType type, double raw)
+        {
+            return new XLPivotCacheValue(type, raw);
+        }
+
         internal static XLPivotCacheValue ForMissing()
         {
             return new XLPivotCacheValue(XLPivotCacheValueType.Missing, 0);

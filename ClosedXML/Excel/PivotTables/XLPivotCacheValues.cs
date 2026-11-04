@@ -13,7 +13,7 @@ namespace ClosedXML.Excel
     {
         private readonly XLPivotCacheSharedItems _sharedItems;
 
-        private readonly List<XLPivotCacheValue> _values;
+        private readonly XLPivotCacheValueList _values;
 
         private readonly List<string> _stringStorage;
 
@@ -53,7 +53,7 @@ namespace ClosedXML.Excel
         internal XLPivotCacheValues(ValueSlice valueSlice, int column, Area area, bool keepRecords = true)
         {
             _sharedItems = new XLPivotCacheSharedItems();
-            _values = new List<XLPivotCacheValue>();
+            _values = new XLPivotCacheValueList();
             _stringStorage = new List<string>();
             _keepRecords = keepRecords;
 
@@ -63,7 +63,7 @@ namespace ClosedXML.Excel
         internal XLPivotCacheValues(XLPivotCacheSharedItems sharedItems, XLPivotCacheValuesStats stats)
         {
             _sharedItems = sharedItems;
-            _values = new List<XLPivotCacheValue>();
+            _values = new XLPivotCacheValueList();
             _stringStorage = new List<string>();
 
             // Have a separate fields instead of one large struct. That way,

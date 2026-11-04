@@ -19,7 +19,7 @@ namespace ClosedXML.Excel
     /// </summary>
     internal class XLPivotCacheSharedItems
     {
-        private readonly List<XLPivotCacheValue> _values = new();
+        private readonly XLPivotCacheValueList _values = new();
 
         /// <summary>
         /// Storage of strings to save 8 bytes per <c>XLPivotCacheValue</c>
