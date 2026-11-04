@@ -1596,7 +1596,8 @@ namespace ClosedXML.Excel
         {
             CheckRangeNotOverlappingOtherEntities(range);
             XLRangeAddress rangeAddress;
-            if (range.Rows().Count() == 1)
+            // RowCount comes from the address. Rows() would create (and cache) a range row for every row of the table.
+            if (range.RowCount() == 1)
             {
                 rangeAddress = new XLRangeAddress(range.FirstCell().Address, range.LastCell().CellBelow().Address);
                 range.InsertRowsBelow(1);
