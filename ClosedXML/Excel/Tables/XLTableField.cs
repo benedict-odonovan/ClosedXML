@@ -192,11 +192,7 @@ namespace ClosedXML.Excel
             if (this.table.ShowTotalsRow)
                 formulas = formulas.SkipLast();
 
-            var distinctFormulas = formulas
-                .GroupBy(f => f)
-                .Select(g => new { Key = g.Key, Count = g.Count() });
-
-            return distinctFormulas.Count() == 1;
+            return AllEqual(formulas);
         }
 
         public bool IsConsistentStyle()
@@ -210,10 +206,29 @@ namespace ClosedXML.Excel
             if (this.table.ShowTotalsRow)
                 styles = styles.SkipLast();
 
-            var distinctStyles = styles
-                .Distinct();
+            return AllEqual(styles);
+        }
 
-            return distinctStyles.Count() == 1;
+        /// <summary>
+        /// True when the sequence has at least one item and every item equals the first - the
+        /// same answer as counting distinct items and comparing with 1, but it stops at the first
+        /// difference instead of collecting a whole column.
+        /// </summary>
+        private static bool AllEqual<T>(IEnumerable<T> items)
+        {
+            var comparer = EqualityComparer<T>.Default;
+            using var enumerator = items.GetEnumerator();
+            if (!enumerator.MoveNext())
+                return false;
+
+            var first = enumerator.Current;
+            while (enumerator.MoveNext())
+            {
+                if (!comparer.Equals(first, enumerator.Current))
+                    return false;
+            }
+
+            return true;
         }
 
         private static IEnumerable<String> QuotedTableFieldCharacters = new[] { "'", "#" };
