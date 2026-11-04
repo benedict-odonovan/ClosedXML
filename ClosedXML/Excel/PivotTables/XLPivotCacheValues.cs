@@ -232,6 +232,10 @@ namespace ClosedXML.Excel
 
         private void Initialize(ValueSlice valueSlice, int column, Area area)
         {
+            // One value per data row is added below, so size the list once instead of letting it
+            // double its way up (each doubling past 85 KB is a large object heap allocation).
+            _values.Capacity = Math.Max(0, area.BottomRow - area.TopRow);
+
             var uniqueItems = new HashSet<XLCellValue>(XLCellValueComparer.OrdinalIgnoreCase);
             for (var row = area.TopRow + 1; row <= area.BottomRow; ++row)
             {
