@@ -27,6 +27,7 @@ namespace ClosedXML.Excel.IO;
 /// <c>[Content_Types].xml</c> is written the same way <c>ZipPackage</c> writes it.
 /// </para>
 /// </summary>
+[Janitor.SkipWeaving]
 internal sealed class DeferredZipPackage : Package
 {
     private const string ContentTypesNamespace = "http://schemas.openxmlformats.org/package/2006/content-types";
@@ -270,6 +271,7 @@ internal sealed class DeferredZipPackagePart : PackagePart
 /// Compresses sequential writes straight into the part. If a caller seeks, reads or sets the
 /// length, it falls back to an uncompressed buffer holding what has been written so far.
 /// </summary>
+[Janitor.SkipWeaving]
 internal sealed class CompressingPartStream : Stream
 {
     private readonly DeferredZipPackagePart _part;
@@ -367,6 +369,7 @@ internal sealed class CompressingPartStream : Stream
 /// An uncompressed, seekable stream over a copy of a part's content, compressed back into the
 /// part when disposed. Used for writers that update a part in place.
 /// </summary>
+[Janitor.SkipWeaving]
 internal sealed class BufferedPartStream : Stream
 {
     private readonly DeferredZipPackagePart _part;
